@@ -1,0 +1,1 @@
+<%* tR += await tp.user.createWorkout(tp, 'Cardio') -%>
