@@ -1,24 +1,46 @@
-// workout.js: Dataview view that renders the "Create Workout" and "Finish Workout" buttons.
+# Workout tracker script
+
+This note holds the code behind the **Create Workout** and **Finish Workout** buttons in the hub note and in each workout note. The buttons load and run the `js` code block below.
+
+It is stored as a note rather than a `.js` file so that Obsidian Sync copies it to every device with its default settings. Leave it in place, and edit with care: a mistake here breaks every button.
+
+Source and documentation: https://github.com/ryneches/obsidian_fitness_tracker
+
+```js
+// Renders the "Create Workout" and "Finish Workout" buttons.
 //
-// Usage (in a dataviewjs block):
-//   await dv.view("Fitness/Scripts/workout", { action: "create", type: "Upper Body" })
-//   await dv.view("Fitness/Scripts/workout", { action: "finish" })
+// Usage (in a dataviewjs block; see loaderBlock() below):
+//   const run = new (async () => {}).constructor("dv", "input", (await dv.io.load("Fitness/Scripts/workout.md"))?.match(/\x60{3}js\r?\n([\s\S]*?)\r?\n\x60{3}/)?.[1] ?? "throw new Error('Workout tracker script Fitness/Scripts/workout.md not found on this device. Has it synced yet?')");
+//   await run(dv, { action: "create", type: "Upper Body" });   // or { action: "finish" }
 //
 // Optional input keys: hub    (default "Fitness/Workouts.md": where the workout tables live)
 //                      folder (default "Fitness/Workouts": where workout notes are created)
-//                      view   (default "Fitness/Scripts/workout": this script's path, minus ".js")
+//                      script (default "Fitness/Scripts/workout.md": this note)
 //
 // Only the Obsidian and Dataview APIs are used: no Buttons plugin, no Templater,
 // no timers. Each file write is a single atomic operation.
 
 const app = dv.app;
 const opts = Object.assign(
-    { hub: "Fitness/Workouts.md", folder: "Fitness/Workouts", view: "Fitness/Scripts/workout" },
+    { hub: "Fitness/Workouts.md", folder: "Fitness/Workouts", script: "Fitness/Scripts/workout.md" },
     input || {}
 );
 
 const notify = (msg) => (typeof Notice === "function" ? new Notice(msg) : console.log(msg));
 const escapeRe = (s) => s.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
+
+// Written as "\x60" so this code never contains a literal fence that would end its code block.
+const FENCE = "\x60\x60\x60";
+
+// The dataviewjs block that loads and runs this script. migrate.py writes the same text.
+function loaderBlock(args) {
+    return [
+        FENCE + "dataviewjs",
+        String.raw`const run = new (async () => {}).constructor("dv", "input", (await dv.io.load("${opts.script}"))?.match(/\x60{3}js\r?\n([\s\S]*?)\r?\n\x60{3}/)?.[1] ?? "throw new Error('Workout tracker script ${opts.script} not found on this device. Has it synced yet?')");`,
+        `await run(dv, ${args});`,
+        FENCE,
+    ].join("\n");
+}
 
 // ---------------------------------------------------------------------------
 // Hub parsing
@@ -105,9 +127,7 @@ function buildWorkout(sectionName, section, date) {
         ...stations,
         "",
         "---",
-        "```dataviewjs",
-        `await dv.view("${opts.view}", { action: "finish" })`,
-        "```",
+        loaderBlock('{ action: "finish" }'),
         "",
         "> [!note]- Notes",
         ">",
@@ -227,7 +247,7 @@ function button(label, onClick, cta = true) {
         try {
             await onClick(btn);
         } catch (e) {
-            console.error("workout.js:", e);
+            console.error("workout tracker:", e);
             notify(`Workout error: ${e.message || e}`);
         } finally {
             btn.disabled = false;
@@ -238,7 +258,7 @@ function button(label, onClick, cta = true) {
 
 if (opts.action === "create") {
     if (!opts.type) {
-        dv.paragraph("⚠️ workout.js: `type` is required for action \"create\".");
+        dv.paragraph("⚠️ Workout tracker: `type` is required for action \"create\".");
     } else {
         button("Create Workout", () => createWorkout(opts.type));
     }
@@ -251,5 +271,6 @@ if (opts.action === "create") {
         btn.removeClass("mod-cta");
     }, !finished);
 } else {
-    dv.paragraph(`⚠️ workout.js: unknown action "${opts.action}".`);
+    dv.paragraph(`⚠️ Workout tracker: unknown action "${opts.action}".`);
 }
+```

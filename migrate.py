@@ -1,19 +1,24 @@
 #!/usr/bin/env python3
-"""Migrate an Obsidian vault from the v1 workout tracker (Buttons + Templater)
-to v2 (DataviewJS buttons via Fitness/Scripts/workout.js).
+"""Migrate an Obsidian vault to the current workout tracker: DataviewJS buttons
+that run the script stored in Fitness/Scripts/workout.md.
+
+Upgrades from v1 (Buttons + Templater) and from v2.0 (script in a workout.js
+file, which Obsidian Sync does not copy with its default settings).
 
 Usage:
     python3 migrate.py /path/to/vault --dry-run   # show what would change
     python3 migrate.py /path/to/vault             # apply the changes
 
 What it does:
-  1. Installs Fitness/Scripts/workout.js from this repository into the vault.
-  2. Hub note: replaces each Buttons "Create Workout" block with a DataviewJS button.
-  3. Workout notes: replaces the Buttons "Finish Workout" block with the DataviewJS
-     finish button, removes leftover Templater finish tags, and adds a finish
-     button to unfinished notes that have none.
-  4. Removes the v1 Templater files (the "Create * Workout" shim templates and
-     createWorkout.js / finishWorkout.js), identified by their contents.
+  1. Installs Fitness/Scripts/workout.md from this repository into the vault.
+  2. Hub note: replaces each v1 Buttons "Create Workout" block, or v2.0
+     dv.view() call, with the current DataviewJS button.
+  3. Workout notes: does the same for the "Finish Workout" button, removes
+     leftover Templater finish tags, and adds a finish button to unfinished
+     notes that have none.
+  4. Removes the old script files, identified by their contents: v1's "Create *
+     Workout" Templater templates and createWorkout.js / finishWorkout.js, and
+     v2.0's workout.js.
   5. Repairs workout notes damaged by a v1 timing race (body written twice, with
      the done: block stuck inside the Notes callout).
   6. Removes a stray empty "done: {}" frontmatter key from non-workout notes
@@ -37,7 +42,7 @@ from datetime import datetime
 from pathlib import Path
 
 REPO_DIR = Path(__file__).resolve().parent
-REPO_VIEW = REPO_DIR / "Fitness" / "Scripts" / "workout.js"
+REPO_SCRIPT = REPO_DIR / "Fitness" / "Scripts" / "workout.md"
 
 NL = r"\r?\n"
 
@@ -69,34 +74,76 @@ NOTES_CALLOUT_RE = re.compile(r"^> \[!note\][+-]? Notes[ \t]*(?=\r?$)", re.M)
 FRONTMATTER_RE = re.compile(r"\A---\r?\n(?P<body>.*?)\r?\n---[ \t]*(?:\r?\n|\Z)", re.S)
 
 SHIM_RE = re.compile(r"\A\s*<%\*\s*tR\s*\+=\s*await\s+tp\.user\.createWorkout\(tp,\s*['\"][^'\"]+['\"]\)\s*-?%>\s*\Z")
-V1_SCRIPTS = {
-    "createWorkout.js": "module.exports = createWorkout",
-    "finishWorkout.js": "module.exports = finishWorkout",
+OLD_SCRIPTS = {
+    "createWorkout.js": ("module.exports = createWorkout", "v1 Templater user script"),
+    "finishWorkout.js": ("module.exports = finishWorkout", "v1 Templater user script"),
+    "workout.js": ('Dataview view that renders the "Create Workout"', "v2.0 script (replaced by workout.md)"),
 }
+
+# A v2.0 button: await dv.view("Fitness/Scripts/workout", { action: "create", ... })
+V2_CALL_RE = re.compile(
+    r'^await dv\.view\("[^"\r\n]+", \{ (?P<args>action: "(?:create|finish)"[^\r\n]*?) \}\)[ \t]*(?=\r?$)', re.M)
 
 
 DEFAULT_HUB = "Fitness/Workouts.md"
 DEFAULT_FOLDER = "Fitness/Workouts"
-DEFAULT_VIEW = "Fitness/Scripts/workout"
+DEFAULT_SCRIPT = "Fitness/Scripts/workout.md"
+
+# Must match loaderBlock() in workout.md exactly.
+LOADER = (r'const run = new (async () => {}).constructor("dv", "input", (await dv.io.load("SCRIPT"))'
+          r'?.match(/\x60{3}js\r?\n([\s\S]*?)\r?\n\x60{3}/)?.[1] ?? '
+          '"throw new Error(\'Workout tracker script SCRIPT not found on this device. Has it synced yet?\')");')
 
 
-def create_block(view, type_name, eol, hub=DEFAULT_HUB, folder=DEFAULT_FOLDER):
-    extra = ""
-    if (hub, folder, view) != (DEFAULT_HUB, DEFAULT_FOLDER, DEFAULT_VIEW):
-        extra = f', hub: "{hub}", folder: "{folder}", view: "{view}"'
-    return eol.join([
-        "```dataviewjs",
-        f'await dv.view("{view}", {{ action: "create", type: "{type_name}"{extra} }})',
-        "```",
-    ])
+# Any loader line from v2.1 onward, so older loaders can be brought up to date.
+LOADER_LINE_RE = re.compile(
+    r'^const run = new \(async \(\) => \{\}\)\.constructor\("dv", "input", \(await dv\.io\.load\([^\r\n]*(?=\r?$)', re.M)
 
 
-def finish_block(view, eol):
-    return eol.join([
-        "```dataviewjs",
-        f'await dv.view("{view}", {{ action: "finish" }})',
-        "```",
-    ])
+def upgrade_loader_lines(text, script):
+    """Rewrite outdated loader lines; returns (text, number changed)."""
+    current = LOADER.replace("SCRIPT", script)
+    changed = 0
+
+    def repl(m):
+        nonlocal changed
+        if m.group(0) != current:
+            changed += 1
+        return current
+
+    return LOADER_LINE_RE.sub(repl, text), changed
+
+
+def loader_lines(script, args, eol):
+    return LOADER.replace("SCRIPT", script) + eol + f"await run(dv, {{ {args} }});"
+
+
+def layout_args(hub, folder, script):
+    if (hub, folder, script) == (DEFAULT_HUB, DEFAULT_FOLDER, DEFAULT_SCRIPT):
+        return ""
+    return f', hub: "{hub}", folder: "{folder}", script: "{script}"'
+
+
+def create_block(script, type_name, eol, hub=DEFAULT_HUB, folder=DEFAULT_FOLDER):
+    args = f'action: "create", type: "{type_name}"' + layout_args(hub, folder, script)
+    return "```dataviewjs" + eol + loader_lines(script, args, eol) + eol + "```"
+
+
+def finish_block(script, eol):
+    return "```dataviewjs" + eol + loader_lines(script, 'action: "finish"', eol) + eol + "```"
+
+
+def upgrade_v2_calls(text, script, hub, folder):
+    """Replace v2.0 dv.view() buttons with the loader; returns (text, count)."""
+    eol = eol_of(text)
+
+    def repl(m):
+        args = re.sub(r', (?:hub|folder|view): "[^"]*"', "", m.group("args"))
+        if args.startswith('action: "create"'):
+            args += layout_args(hub, folder, script)
+        return loader_lines(script, args, eol)
+
+    return V2_CALL_RE.subn(repl, text)
 
 
 def eol_of(text):
@@ -129,11 +176,11 @@ def repair_double_write(text, fm):
 
 
 class Migration:
-    def __init__(self, vault, hub, folder, view, dry_run):
+    def __init__(self, vault, hub, folder, script, dry_run):
         self.vault = vault
         self.hub = hub
         self.folder = folder
-        self.view = view
+        self.script = script
         self.dry_run = dry_run
         self.backup_dir = vault / f".workout-migration-backup-{datetime.now():%Y%m%d-%H%M%S}"
         self.changes = []
@@ -178,19 +225,19 @@ class Migration:
 
     # -- steps --------------------------------------------------------------
 
-    def install_view(self):
-        dest = self.vault / (self.view + ".js")
-        new = self.read(REPO_VIEW)
+    def install_script(self):
+        dest = self.vault / self.script
+        new = self.read(REPO_SCRIPT)
         if dest.exists() and self.read(dest) == new:
             return
-        what = "update workout.js" if dest.exists() else "install workout.js"
+        what = "update tracker script" if dest.exists() else "install tracker script"
         self.changes.append(f"{'modify ' if dest.exists() else 'create '} {self.rel(dest)}: {what}")
         if self.dry_run:
             return
         if dest.exists():
             self.backup(dest)
         dest.parent.mkdir(parents=True, exist_ok=True)
-        shutil.copyfile(REPO_VIEW, dest)
+        shutil.copyfile(REPO_SCRIPT, dest)
 
     def migrate_hub(self):
         path = self.vault / self.hub
@@ -204,11 +251,18 @@ class Migration:
 
         def repl(m):
             types.append(m.group("type").strip())
-            return create_block(self.view, types[-1], eol, self.hub, self.folder)
+            return create_block(self.script, types[-1], eol, self.hub, self.folder)
 
         new = CREATE_BUTTON_RE.sub(repl, text)
+        what = [f"v1 Create buttons -> DataviewJS ({', '.join(types)})"] if types else []
+        new, n = upgrade_v2_calls(new, self.script, self.hub, self.folder)
+        if n:
+            what.append(f"{n} v2.0 button(s) -> workout.md loader")
+        new, n = upgrade_loader_lines(new, self.script)
+        if n:
+            what.append(f"updated {n} button loader(s)")
         if new != text:
-            self.write(path, new, f"Create buttons -> DataviewJS ({', '.join(types)})")
+            self.write(path, new, "; ".join(what))
 
     def migrate_workouts(self):
         folder = self.vault / self.folder
@@ -229,9 +283,17 @@ class Migration:
             if new != text:
                 what.append("repaired v1 double-write (done: moved to frontmatter, duplicate body removed)")
 
-            new, n = FINISH_BUTTON_RE.subn(lambda _m: finish_block(self.view, eol), new)
+            new, n = FINISH_BUTTON_RE.subn(lambda _m: finish_block(self.script, eol), new)
             if n:
-                what.append("Finish button -> DataviewJS")
+                what.append("v1 Finish button -> DataviewJS")
+
+            new, n = upgrade_v2_calls(new, self.script, self.hub, self.folder)
+            if n:
+                what.append("v2.0 Finish button -> workout.md loader")
+
+            new, n = upgrade_loader_lines(new, self.script)
+            if n:
+                what.append("updated Finish button loader")
 
             new, n = FINISH_TAG_RE.subn(">", new)
             if n:
@@ -239,7 +301,7 @@ class Migration:
 
             if not has_key(fm, "done") and "action: \"finish\"" not in new:
                 m = NOTES_CALLOUT_RE.search(new)
-                block = "---" + eol + finish_block(self.view, eol) + eol + eol
+                block = "---" + eol + finish_block(self.script, eol) + eol + eol
                 if m:
                     new = new[:m.start()] + block + new[m.start():]
                 else:
@@ -249,16 +311,16 @@ class Migration:
             if new != text:
                 self.write(path, new, "; ".join(what))
 
-    def remove_v1_files(self):
+    def remove_old_files(self):
         for path in self.md_files():
             if SHIM_RE.match(self.read(path)):
                 self.remove(path, "v1 Templater shim template")
-        for name, marker in V1_SCRIPTS.items():
+        for name, (marker, what) in OLD_SCRIPTS.items():
             for path in sorted(self.vault.rglob(name)):
                 if any(part.startswith(".") for part in path.relative_to(self.vault).parts):
                     continue
                 if marker in self.read(path):
-                    self.remove(path, "v1 Templater user script")
+                    self.remove(path, what)
 
     def fix_stray_done(self):
         folder = (self.vault / self.folder).resolve()
@@ -280,16 +342,16 @@ class Migration:
             self.write(path, new, "removed stray empty 'done: {}' frontmatter")
 
     def run(self):
-        self.install_view()
+        self.install_script()
         self.migrate_hub()
         self.migrate_workouts()
-        self.remove_v1_files()
+        self.remove_old_files()
         self.fix_stray_done()
 
 
 def main():
     ap = argparse.ArgumentParser(
-        description="Migrate a vault from the Buttons/Templater workout tracker (v1) to v2.")
+        description="Upgrade a vault to the current workout tracker (from v1 Buttons/Templater or v2.0 workout.js).")
     ap.add_argument("vault", type=Path, help="path to the Obsidian vault folder")
     ap.add_argument("-n", "--dry-run", action="store_true",
                     help="show what would change without touching any file")
@@ -297,17 +359,17 @@ def main():
                     help="hub note path inside the vault (default: %(default)s)")
     ap.add_argument("--folder", default=DEFAULT_FOLDER,
                     help="workout notes folder inside the vault (default: %(default)s)")
-    ap.add_argument("--view", default=DEFAULT_VIEW,
-                    help="where to install workout.js, without .js (default: %(default)s)")
+    ap.add_argument("--script", default=DEFAULT_SCRIPT,
+                    help="where to install the tracker script note (default: %(default)s)")
     args = ap.parse_args()
 
     vault = args.vault.expanduser().resolve()
     if not (vault / ".obsidian").is_dir():
         sys.exit(f"error: {vault} does not look like an Obsidian vault (no .obsidian folder)")
-    if not REPO_VIEW.exists():
-        sys.exit(f"error: {REPO_VIEW} not found; run this script from a full copy of the repository")
+    if not REPO_SCRIPT.exists():
+        sys.exit(f"error: {REPO_SCRIPT} not found; run this script from a full copy of the repository")
 
-    mig = Migration(vault, args.hub, args.folder, args.view, args.dry_run)
+    mig = Migration(vault, args.hub, args.folder, args.script, args.dry_run)
     mig.run()
 
     if not mig.changes:

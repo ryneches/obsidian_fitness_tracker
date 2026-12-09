@@ -61,7 +61,8 @@ dv.paragraph(plateauType
 ## Upper Body
 
 ```dataviewjs
-await dv.view("Fitness/Scripts/workout", { action: "create", type: "Upper Body" })
+const run = new (async () => {}).constructor("dv", "input", (await dv.io.load("Fitness/Scripts/workout.md"))?.match(/\x60{3}js\r?\n([\s\S]*?)\r?\n\x60{3}/)?.[1] ?? "throw new Error('Workout tracker script Fitness/Scripts/workout.md not found on this device. Has it synced yet?')");
+await run(dv, { action: "create", type: "Upper Body" });
 ```
 
 | Exercise | Weight [kg] | Reps [reps] | Sets [sets] |
@@ -76,7 +77,8 @@ await dv.view("Fitness/Scripts/workout", { action: "create", type: "Upper Body" 
 ## Lower Body
 
 ```dataviewjs
-await dv.view("Fitness/Scripts/workout", { action: "create", type: "Lower Body" })
+const run = new (async () => {}).constructor("dv", "input", (await dv.io.load("Fitness/Scripts/workout.md"))?.match(/\x60{3}js\r?\n([\s\S]*?)\r?\n\x60{3}/)?.[1] ?? "throw new Error('Workout tracker script Fitness/Scripts/workout.md not found on this device. Has it synced yet?')");
+await run(dv, { action: "create", type: "Lower Body" });
 ```
 
 | Exercise | Weight [kg] | Reps [reps] | Sets [sets] |
@@ -89,7 +91,8 @@ await dv.view("Fitness/Scripts/workout", { action: "create", type: "Lower Body" 
 ## Cardio
 
 ```dataviewjs
-await dv.view("Fitness/Scripts/workout", { action: "create", type: "Cardio" })
+const run = new (async () => {}).constructor("dv", "input", (await dv.io.load("Fitness/Scripts/workout.md"))?.match(/\x60{3}js\r?\n([\s\S]*?)\r?\n\x60{3}/)?.[1] ?? "throw new Error('Workout tracker script Fitness/Scripts/workout.md not found on this device. Has it synced yet?')");
+await run(dv, { action: "create", type: "Cardio" });
 ```
 
 | Exercise | Distance [km] | Speed [km/h] |
@@ -99,7 +102,8 @@ await dv.view("Fitness/Scripts/workout", { action: "create", type: "Cardio" })
 ## Home
 
 ```dataviewjs
-await dv.view("Fitness/Scripts/workout", { action: "create", type: "Home" })
+const run = new (async () => {}).constructor("dv", "input", (await dv.io.load("Fitness/Scripts/workout.md"))?.match(/\x60{3}js\r?\n([\s\S]*?)\r?\n\x60{3}/)?.[1] ?? "throw new Error('Workout tracker script Fitness/Scripts/workout.md not found on this device. Has it synced yet?')");
+await run(dv, { action: "create", type: "Home" });
 ```
 
 | Exercise | Reps [reps] | Sets [sets] | Duration [s] |

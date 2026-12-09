@@ -12,6 +12,8 @@ It's automated enough to make routine days easy, but flexible enough not to make
 
 > [!IMPORTANT]
 > **Stopped working after updating Obsidian?** Version 1 (tag `v1.0.0`) relied on the Buttons and Templater plugins and broke on Obsidian 1.15. Version 2 fixes it and needs neither plugin. See [Fixing the Obsidian 1.15 breakage](#fixing-the-obsidian-115-breakage-v1--v2).
+>
+> **Buttons show "custom view not found" on your phone?** You're on v2.0, whose script file isn't copied by Obsidian Sync's default settings. Upgrade to v2.1 with the same migration script; see [v2.1: Obsidian Sync fix](#v21-obsidian-sync-fix).
 
 
 ![Hub note showing live stats, workout type buttons, and progress charts](resources/hub-note.png)
@@ -27,7 +29,7 @@ It's automated enough to make routine days easy, but flexible enough not to make
 | [Charts](https://github.com/phibr0/obsidian-charts) | phibr0 | Rendering progress charts |
 | [Tasks](https://github.com/obsidian-tasks-group/obsidian-tasks) | obsidian-tasks-group | *Optional:* adds `✅ YYYY-MM-DD` completion stamps when you check a station |
 
-All are available in the Obsidian Community Plugins browser. Everything works the same on desktop and mobile.
+All are available in the Obsidian Community Plugins browser. Everything works the same on desktop and mobile, and with Obsidian Sync's default settings.
 
 Earlier versions used the Buttons and Templater plugins. They are no longer needed: the buttons are now plain DataviewJS, which avoids the "There was an error! Maybe the file already exists?" failure that Buttons started throwing on Obsidian 1.15.
 
@@ -52,7 +54,7 @@ No special settings required beyond installation.
 Fitness/
   Workouts.md        ← hub note: workout definitions, buttons, stats, charts
   Scripts/
-    workout.js       ← create/finish logic, loaded with dv.view()
+    workout.md       ← create/finish logic: a note holding the script in a code block
   Workouts/          ← workout notes are created here automatically
 ```
 
@@ -62,7 +64,9 @@ Fitness/
 
 4. Open `Fitness/Workouts.md`. The three bold summary lines at the top will populate once you have workout notes in the folder.
 
-If you keep the files somewhere else, pass the paths to the script, e.g. `dv.view("Gym/workout", { action: "create", type: "Cardio", hub: "Gym/Hub.md", folder: "Gym/Log", view: "Gym/workout" })`.
+The script lives in a note, not a `.js` file, because Obsidian Sync skips `.js` files unless "Sync all other types" is on. Each button is a short `dataviewjs` block that loads the code block from `workout.md` and runs it.
+
+If you keep the files somewhere else, change the path in each button's first line and pass the locations as options, e.g. `await run(dv, { action: "create", type: "Cardio", hub: "Gym/Hub.md", folder: "Gym/Log", script: "Gym/workout.md" });`.
 
 If you used version 1, see [Fixing the Obsidian 1.15 breakage](#fixing-the-obsidian-115-breakage-v1--v2) instead: the migration script does all of this for you.
 
@@ -94,11 +98,12 @@ Add a new `##` section to `Workouts.md` with a table following the format above,
 
 ~~~
 ```dataviewjs
-await dv.view("Fitness/Scripts/workout", { action: "create", type: "Type Name" })
+const run = new (async () => {}).constructor("dv", "input", (await dv.io.load("Fitness/Scripts/workout.md"))?.match(/\x60{3}js\r?\n([\s\S]*?)\r?\n\x60{3}/)?.[1] ?? "throw new Error('Workout tracker script Fitness/Scripts/workout.md not found on this device. Has it synced yet?')");
+await run(dv, { action: "create", type: "Type Name" });
 ```
 ~~~
 
-where `"Type Name"` exactly matches the `##` heading. That's all: the filename prefix is derived from the heading (`'Lower Body'` → `lower-body-2026-05-14.md`) and the stats block picks up new types automatically.
+where `"Type Name"` exactly matches the `##` heading. The first line is the same in every button; copy it from an existing one. The filename prefix is derived from the heading (`'Lower Body'` → `lower-body-2026-05-14.md`) and the stats block picks up new types automatically.
 
 ### Columns and units
 
@@ -140,7 +145,8 @@ Slashes in units are converted to underscores (`km/h` → `km_h`).
    The finish button is this block, which every new workout note includes:
    ~~~
    ```dataviewjs
-   await dv.view("Fitness/Scripts/workout", { action: "finish" })
+   const run = new (async () => {}).constructor("dv", "input", (await dv.io.load("Fitness/Scripts/workout.md"))?.match(/\x60{3}js\r?\n([\s\S]*?)\r?\n\x60{3}/)?.[1] ?? "throw new Error('Workout tracker script Fitness/Scripts/workout.md not found on this device. Has it synced yet?')");
+   await run(dv, { action: "finish" });
    ```
    ~~~
 
@@ -287,7 +293,7 @@ The timers had also been causing occasional silent damage before 1.15:
 
 ### What changed in v2
 
-- **No Buttons or Templater dependency.** Both buttons are now ordinary `dataviewjs` blocks that call one script, `Fitness/Scripts/workout.js`. Only Dataview (with JavaScript Queries on) and Charts are required; Tasks is optional.
+- **No Buttons or Templater dependency.** Both buttons are now ordinary `dataviewjs` blocks that run one script, kept in `Fitness/Scripts/workout.md` (a `.js` file in v2.0; see below). Only Dataview (with JavaScript Queries on) and Charts are required; Tasks is optional.
 - **No timers or race conditions.** Notes are created in a single write; finishing uses Obsidian's atomic frontmatter and file-processing APIs, after saving any unsaved edits in the open note.
 - **Create opens today's note if it already exists** instead of failing.
 - **Finish can be pressed again** ("Update Finished Workout") after fixing a value or checking a cancelled station; results are recomputed, not duplicated.
@@ -299,7 +305,7 @@ The timers had also been causing occasional silent damage before 1.15:
 
 1. **Back up your vault** (or make sure it is under version control or a sync service with history).
 2. **Close Obsidian** on the computer you'll run the migration from, and let any sync service finish.
-3. Download this repository (`git clone`, or **Code → Download ZIP** on GitHub).
+3. Download this repository (`git clone`, or the source zip from the [latest release](https://github.com/ryneches/obsidian_fitness_tracker/releases/latest)).
 4. Run the migration with `--dry-run` first to see what it will change. It needs Python 3.8 or newer and nothing else:
 
    ```bash
@@ -319,23 +325,31 @@ The timers had also been causing occasional silent damage before 1.15:
 
 The migration:
 
-- installs `Fitness/Scripts/workout.js`
-- replaces the Buttons blocks in your hub note with DataviewJS buttons, keeping your exercise tables and targets as they are
+- installs `Fitness/Scripts/workout.md`
+- replaces the Buttons blocks (or v2.0 `dv.view` buttons) in your hub note with the current DataviewJS buttons, keeping your exercise tables and targets as they are
 - replaces the old Finish button in every workout note, and adds one to unfinished notes
 - repairs notes damaged by the duplicate-write bug described above
 - removes stray empty `done: {}` keys from non-workout notes
-- removes the old `Create * Workout` templates and `createWorkout.js`/`finishWorkout.js`, found by their contents
+- removes the old `Create * Workout` templates, `createWorkout.js`/`finishWorkout.js` and v2.0's `workout.js`, found by their contents
 
 Every changed or removed file is copied first to `.workout-migration-backup-<timestamp>/` in your vault. Obsidian hides that folder; delete it once you're happy. Running the script twice is safe: the second run reports nothing to do.
 
-If your hub note or workout folder isn't in the default location, pass `--hub` and `--folder` (and optionally `--view` for where to install the script):
+If your hub note or workout folder isn't in the default location, pass `--hub` and `--folder` (and optionally `--script` for where to install the script note):
 
 ```bash
-python3 migrate.py ~/Vault --hub "Gym/Hub.md" --folder "Gym/Log" --view "Gym/Scripts/workout"
+python3 migrate.py ~/Vault --hub "Gym/Hub.md" --folder "Gym/Log" --script "Gym/Scripts/workout.md"
 ```
 
 The migrated buttons will include those paths automatically.
 
-If you only use Obsidian on mobile and can't run Python, follow the manual steps in [Installation](#installation): copy `Fitness/Scripts/workout.js` into your vault and replace each `button` block with the `dataviewjs` blocks shown above. Old finished notes keep their data either way.
+If you only use Obsidian on mobile and can't run Python, follow the manual steps in [Installation](#installation): copy `Fitness/Scripts/workout.md` into your vault and replace each `button` block with the `dataviewjs` blocks shown above. Old finished notes keep their data either way.
 
 If you prefer to stay on version 1, check out the `v1.0.0` tag. It will not work on Obsidian 1.15 or later.
+
+### v2.1: Obsidian Sync fix
+
+v2.0 kept the script in `Fitness/Scripts/workout.js`. Obsidian Sync only copies notes, images, audio, video, PDFs and canvases by default; other file types, including `.js`, are skipped unless **Sync all other types** is turned on. With the default settings, the buttons worked on the computer where you installed v2.0 but showed a Dataview "custom view not found" error on your other devices.
+
+Don't turn on "Sync all other types" to fix this: it copies every non-note file in your vault to every device. v2.1 instead stores the script in a note, `Fitness/Scripts/workout.md`, which Sync always copies. If a button shows "Workout tracker script … not found on this device. Has it synced yet?", the note hasn't reached that device yet: wait for Sync to finish and reopen the note.
+
+To upgrade from v2.0, run the same migration (`--dry-run` first). It installs `workout.md`, rewrites the buttons in your hub note and workout notes to load it, and removes `workout.js`. If you migrated from v1 with v2.0 and the old `createWorkout.js`/`finishWorkout.js` have since come back (this happens if "Sync all other types" was ever turned on, because Sync still had copies), the migration removes them again.
