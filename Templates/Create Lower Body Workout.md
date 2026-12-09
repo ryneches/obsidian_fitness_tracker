@@ -1,1 +1,0 @@
-<%* tR += await tp.user.createWorkout(tp, 'Lower Body') -%>

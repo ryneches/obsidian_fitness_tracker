@@ -6,13 +6,16 @@ This is a workout tracking system for [Obsidian](https://obsidian.md) built arou
 - I don't want to spend a lot of planing. I just want to put the numbers into a table.
 - When I make charts and stats, I want them to update automatically when I finish a workout.
 
-So, it my tracker works like this : Press a button to create a workout note pre-filled from your current targets, check off exercises as you go, press a button to finish. The scripts create new workouts based on whatever is in the workout table and writes structured frontmatter into each workout note automatically so the history is queryable with Dataview and Charts.
+So, it my tracker works like this : Press a button to create a workout note pre-filled from your current targets, check off exercises as you go, press a button to finish. A small script creates new workouts based on whatever is in the workout table and writes structured frontmatter into each workout note automatically so the history is queryable with Dataview and Charts.
 
 It's automated enough to make routine days easy, but flexible enough not to make struggle days worse.
 
+> [!IMPORTANT]
+> **Stopped working after updating Obsidian?** Version 1 (tag `v1.0.0`) relied on the Buttons and Templater plugins and broke on Obsidian 1.15. Version 2 fixes it and needs neither plugin. See [Fixing the Obsidian 1.15 breakage](#fixing-the-obsidian-115-breakage-v1--v2).
+
 
 ![Hub note showing live stats, workout type buttons, and progress charts](resources/hub-note.png)
-*The hub note — session count, running total, and plateau alert at the top; one button per workout type; progress charts below.*
+*The hub note: session count, running total, and plateau alert at the top; one button per workout type; progress charts below.*
 
 ---
 
@@ -20,34 +23,23 @@ It's automated enough to make routine days easy, but flexible enough not to make
 
 | Plugin | Author | Purpose |
 |--------|--------|---------|
-| [Dataview](https://github.com/blacksmithgu/obsidian-dataview) | blacksmithgu | Querying workout history; rendering charts via DataviewJS |
-| [Templater](https://github.com/SilentVoid13/Templater) | SilentVoid13 | Running the create/finish scripts |
-| [Buttons](https://github.com/shabegom/buttons) | shabegom | One-tap workout creation from the hub note |
-| [Tasks](https://github.com/obsidian-tasks-group/obsidian-tasks) | obsidian-tasks-group | Checkbox state tracking and completion timestamps |
+| [Dataview](https://github.com/blacksmithgu/obsidian-dataview) | blacksmithgu | Create/Finish buttons, querying workout history, stats |
 | [Charts](https://github.com/phibr0/obsidian-charts) | phibr0 | Rendering progress charts |
+| [Tasks](https://github.com/obsidian-tasks-group/obsidian-tasks) | obsidian-tasks-group | *Optional:* adds `✅ YYYY-MM-DD` completion stamps when you check a station |
 
-All are available in the Obsidian Community Plugins browser.
+All are available in the Obsidian Community Plugins browser. Everything works the same on desktop and mobile.
+
+Earlier versions used the Buttons and Templater plugins. They are no longer needed: the buttons are now plain DataviewJS, which avoids the "There was an error! Maybe the file already exists?" failure that Buttons started throwing on Obsidian 1.15.
 
 ---
 
 ## Plugin settings
 
 ### Dataview
-- **Enable JavaScript Queries** — on (required for DataviewJS blocks and charts)
-- **Enable Inline Queries** — optional, not used by this system
+- **Enable JavaScript Queries**: on (required for the buttons, stats and charts)
+- **Enable Inline Queries**: optional, not used by this system
 
-### Templater
-- **Template folder location** — set to your `Templates/` folder
-- **Script files folder location** — set to `Templates/Scripts/`
-- **Trigger Templater on new file creation** — **on** (this is what fires the create script when the Buttons plugin creates a new note)
-
-### Buttons
-No special settings required beyond installation.
-
-### Tasks
-No special settings required. The system uses `[x]` / `[-]` checkbox states and the `✅ YYYY-MM-DD` completion stamp that Tasks writes automatically.
-
-### Charts
+### Charts, Tasks
 No special settings required beyond installation.
 
 ---
@@ -58,25 +50,21 @@ No special settings required beyond installation.
 
 ```
 Fitness/
-  Workouts.md
-  Workouts/          ← workout notes are created here automatically
-Templates/
+  Workouts.md        ← hub note: workout definitions, buttons, stats, charts
   Scripts/
-    createWorkout.js
-    finishWorkout.js
-  Create Upper Body Workout.md
-  Create Lower Body Workout.md
-  Create Cardio Workout.md
-  Create Home Workout.md
+    workout.js       ← create/finish logic, loaded with dv.view()
+  Workouts/          ← workout notes are created here automatically
 ```
 
-2. Install and enable all five plugins listed above.
+2. Install and enable Dataview and Charts (and Tasks if you want completion stamps).
 
-3. In Templater settings, set **Template folder** to `Templates/` and **Script files folder** to `Templates/Scripts/`.
+3. In Dataview settings, enable **JavaScript Queries**.
 
-4. Enable **Trigger Templater on new file creation** in Templater settings.
+4. Open `Fitness/Workouts.md`. The three bold summary lines at the top will populate once you have workout notes in the folder.
 
-5. Open `Fitness/Workouts.md`. The three bold summary lines at the top will populate once you have workout notes in the folder.
+If you keep the files somewhere else, pass the paths to the script, e.g. `dv.view("Gym/workout", { action: "create", type: "Cardio", hub: "Gym/Hub.md", folder: "Gym/Log", view: "Gym/workout" })`.
+
+If you used version 1, see [Fixing the Obsidian 1.15 breakage](#fixing-the-obsidian-115-breakage-v1--v2) instead: the migration script does all of this for you.
 
 ---
 
@@ -102,28 +90,15 @@ Blank cells produce no frontmatter key, which is how optional columns work (e.g.
 
 ### Adding a new workout type
 
-1. Add a new `##` section to `Workouts.md` with a table following the format above.
-
-2. Create a one-line shim template in `Templates/` named `Create <Type> Workout.md`:
-
-```
-<%%* tR += await tp.user.createWorkout(tp, 'Type Name') -%%>
-```
-
-where `'Type Name'` exactly matches the `##` heading in `Workouts.md`.
-
-3. Add a button to the new section in `Workouts.md`:
+Add a new `##` section to `Workouts.md` with a table following the format above, and a button block under the heading:
 
 ~~~
-```button
-name Create Workout
-type note(Fitness/Workouts/<type-name>) template
-action Create <Type> Workout
-templater true
+```dataviewjs
+await dv.view("Fitness/Scripts/workout", { action: "create", type: "Type Name" })
 ```
 ~~~
 
-The filename prefix is derived automatically from the section heading (`'Lower Body'` → `lower-body`). `createWorkout.js` renames the placeholder file to the correct dated name (e.g. `lower-body-2026-05-14.md`) before writing any content, so no date expression is needed in the button.
+where `"Type Name"` exactly matches the `##` heading. That's all: the filename prefix is derived from the heading (`'Lower Body'` → `lower-body-2026-05-14.md`) and the stats block picks up new types automatically.
 
 ### Columns and units
 
@@ -144,26 +119,35 @@ Slashes in units are converted to underscores (`km/h` → `km_h`).
 
 ## How to do a workout
 
-1. Open `Fitness/Workouts.md` and press the **Create Workout** button for the type you want. A new dated note is created in `Fitness/Workouts/` and opened automatically.
+1. Open `Fitness/Workouts.md` and press the **Create Workout** button for the type you want. A new dated note is created in `Fitness/Workouts/` and opened automatically. If today's note for that type already exists, it is opened instead.
 
 ![Workout note with pre-filled checkboxes ready to be worked through](resources/workout-in-progress.png)
-*A freshly created workout note — each station pre-filled from your current targets in `Workouts.md`.*
+*A freshly created workout note: each station pre-filled from your current targets in `Workouts.md`.*
 
 2. Work through your exercises. Each station is a checkbox pre-filled with your target values:
    ```
    - [ ] **Lat Pulldown [lat_pulldown]:** 68 kg, 10 reps, 4 sets
    ```
-   Check the box when done. If you deviated from the target (different weight, fewer sets), edit the values on the line before checking.
+   Check the box when done. If you deviated from the target (different weight, fewer sets), edit the values on the line before checking. Comma decimals (`72,5 kg`) are fine.
 
 3. When finished, press **Finish Workout**. The script:
    - Reads every checked item and writes the actual values to `done:` frontmatter
    - Marks any unchecked items as `[-]` (cancelled)
    - Expands the Notes callout and records any deviations from `plan:` or cancelled exercises
 
+   The button then reads **Update Finished Workout**. If you fix a value or check a cancelled station afterwards, press it again: `done:` and the Notes summary are recomputed rather than duplicated.
+
+   The finish button is this block, which every new workout note includes:
+   ~~~
+   ```dataviewjs
+   await dv.view("Fitness/Scripts/workout", { action: "finish" })
+   ```
+   ~~~
+
 The `plan:` frontmatter (written on creation) records what you intended. The `done:` frontmatter (written on finish) records what you actually did. Differences between the two are deviations.
 
 ![Finished workout note with Notes callout expanded showing deviations and cancelled exercises](resources/workout-finished.png)
-*After pressing Finish Workout — checked items are written to `done:` frontmatter, cancelled items marked `[-]`, and any deviations summarized in the Notes callout.*
+*After pressing Finish Workout: checked items are written to `done:` frontmatter, cancelled items marked `[-]`, and any deviations summarized in the Notes callout.*
 
 ---
 
@@ -275,9 +259,83 @@ window.renderChart({
 ```
 
 **Tips:**
-- Use `rgba()` for colors — CSS variable approaches are unreliable in DataviewJS context
+- Use `rgba()` for colors; CSS variable approaches are unreliable in DataviewJS context
 - Check `document.body.classList.contains("theme-dark")` to pick light/dark variants
 - For dual-axis charts, assign `yAxisID: "y"` and `yAxisID: "y1"` to datasets and define both axes in `options.scales`
 - Set `order: 1` on the dataset you want rendered on top (lower = on top)
 - `pointRadius: 0` on lines with many data points avoids visual clutter
 - `autoSkip: true` with `maxTicksLimit` on the x-axis prevents label crowding
+
+---
+
+## Fixing the Obsidian 1.15 breakage (v1 → v2)
+
+### What happened
+
+Version 1 created workouts through a chain of three plugins. Pressing **Create Workout** made the Buttons plugin create a placeholder note and run Templater on it. Templater's "trigger on new file creation" then ran on the same note a second time, the script renamed the file mid-flight, and a timer patched the finish button into the note half a second later. **Finish Workout** was a Buttons command that ran Templater on the open note, which then wrote the results after another timer.
+
+After Obsidian 1.15, this chain fails. On mobile, pressing **Create Workout** shows:
+
+> There was an error! Maybe the file already exists?
+
+That message is a catch-all from the Buttons plugin: it appears for *any* error during note creation, not just an existing file. The Buttons plugin is no longer maintained, so it is unlikely to be fixed upstream.
+
+The timers had also been causing occasional silent damage before 1.15:
+
+- **Duplicated workout notes:** a note's body appears twice, with a `done:` block stuck inside the first Notes callout instead of the frontmatter. These workouts are missing from the charts and stats.
+- **Stray `done: {}`:** pressing Finish while a different note was active could add an empty `done: {}` frontmatter key to that other note.
+
+### What changed in v2
+
+- **No Buttons or Templater dependency.** Both buttons are now ordinary `dataviewjs` blocks that call one script, `Fitness/Scripts/workout.js`. Only Dataview (with JavaScript Queries on) and Charts are required; Tasks is optional.
+- **No timers or race conditions.** Notes are created in a single write; finishing uses Obsidian's atomic frontmatter and file-processing APIs, after saving any unsaved edits in the open note.
+- **Create opens today's note if it already exists** instead of failing.
+- **Finish can be pressed again** ("Update Finished Workout") after fixing a value or checking a cancelled station; results are recomputed, not duplicated.
+- **Comma decimals** (`72,5 kg`) are accepted.
+- **Adding a workout type** is now just a table and a one-line button block; the stats block discovers types automatically.
+- **Your data format is unchanged.** `plan:`/`done:` frontmatter and file names are the same, so existing notes, charts and queries keep working.
+
+### How to get it working again
+
+1. **Back up your vault** (or make sure it is under version control or a sync service with history).
+2. **Close Obsidian** on the computer you'll run the migration from, and let any sync service finish.
+3. Download this repository (`git clone`, or **Code → Download ZIP** on GitHub).
+4. Run the migration with `--dry-run` first to see what it will change. It needs Python 3.8 or newer and nothing else:
+
+   ```bash
+   python3 migrate.py /path/to/your/vault --dry-run
+   ```
+
+   On Windows use `py migrate.py C:\path\to\vault --dry-run`.
+
+5. If the list looks right, run it for real:
+
+   ```bash
+   python3 migrate.py /path/to/your/vault
+   ```
+
+6. Open Obsidian, check that Dataview's **Enable JavaScript Queries** setting is on, and press a **Create Workout** button.
+7. Optionally uninstall **Buttons**, and **Templater** if nothing else in your vault uses it.
+
+The migration:
+
+- installs `Fitness/Scripts/workout.js`
+- replaces the Buttons blocks in your hub note with DataviewJS buttons, keeping your exercise tables and targets as they are
+- replaces the old Finish button in every workout note, and adds one to unfinished notes
+- repairs notes damaged by the duplicate-write bug described above
+- removes stray empty `done: {}` keys from non-workout notes
+- removes the old `Create * Workout` templates and `createWorkout.js`/`finishWorkout.js`, found by their contents
+
+Every changed or removed file is copied first to `.workout-migration-backup-<timestamp>/` in your vault. Obsidian hides that folder; delete it once you're happy. Running the script twice is safe: the second run reports nothing to do.
+
+If your hub note or workout folder isn't in the default location, pass `--hub` and `--folder` (and optionally `--view` for where to install the script):
+
+```bash
+python3 migrate.py ~/Vault --hub "Gym/Hub.md" --folder "Gym/Log" --view "Gym/Scripts/workout"
+```
+
+The migrated buttons will include those paths automatically.
+
+If you only use Obsidian on mobile and can't run Python, follow the manual steps in [Installation](#installation): copy `Fitness/Scripts/workout.js` into your vault and replace each `button` block with the `dataviewjs` blocks shown above. Old finished notes keep their data either way.
+
+If you prefer to stay on version 1, check out the `v1.0.0` tag. It will not work on Obsidian 1.15 or later.

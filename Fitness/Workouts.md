@@ -4,7 +4,7 @@
 const today = dv.date("today");
 const weekStart = today.startOf("week");
 const ninetyAgo = today.minus({ days: 90 });
-const all = dv.pages('"Fitness"').where(p => p.date != null);
+const all = dv.pages('"Fitness"').where(p => p.date != null && p.type);
 
 // Sessions this week vs goal of 5
 const thisWeek = all.where(p => p.date >= weekStart).length;
@@ -16,7 +16,7 @@ const runKm = all
     .reduce((sum, p) => sum + (Number(p.done.running_km) || 0), 0);
 
 // Most plateaued: type where the longest time has passed since any metric hit a new all-time high
-const types = ["upper-body", "lower-body", "cardio", "home"];
+const types = [...new Set(all.where(p => p.type).map(p => p.type).array())];
 let plateauType = null;
 let longestGapDays = -1;
 
@@ -51,18 +51,17 @@ const typeName = plateauType
 
 dv.paragraph(`**${thisWeek}/5** workouts this week`);
 dv.paragraph(`**${runKm.toFixed(1)} km** in the last 90 days`);
-dv.paragraph(`Most plateaued: **${typeName}** — no new record in ${longestGapDays} days`);
+dv.paragraph(plateauType
+    ? `Most plateaued: **${typeName}**, no new record in ${longestGapDays} days`
+    : "Most plateaued: **N/A**");
 ```
 
 ---
 
 ## Upper Body
 
-```button
-name Create Workout
-type note(Fitness/Workouts/upper-body) template
-action Create Upper Body Workout
-templater true
+```dataviewjs
+await dv.view("Fitness/Scripts/workout", { action: "create", type: "Upper Body" })
 ```
 
 | Exercise | Weight [kg] | Reps [reps] | Sets [sets] |
@@ -76,11 +75,8 @@ templater true
 
 ## Lower Body
 
-```button
-name Create Workout
-type note(Fitness/Workouts/lower-body) template
-action Create Lower Body Workout
-templater true
+```dataviewjs
+await dv.view("Fitness/Scripts/workout", { action: "create", type: "Lower Body" })
 ```
 
 | Exercise | Weight [kg] | Reps [reps] | Sets [sets] |
@@ -92,11 +88,8 @@ templater true
 
 ## Cardio
 
-```button
-name Create Workout
-type note(Fitness/Workouts/cardio) template
-action Create Cardio Workout
-templater true
+```dataviewjs
+await dv.view("Fitness/Scripts/workout", { action: "create", type: "Cardio" })
 ```
 
 | Exercise | Distance [km] | Speed [km/h] |
@@ -105,11 +98,8 @@ templater true
 
 ## Home
 
-```button
-name Create Workout
-type note(Fitness/Workouts/home) template
-action Create Home Workout
-templater true
+```dataviewjs
+await dv.view("Fitness/Scripts/workout", { action: "create", type: "Home" })
 ```
 
 | Exercise | Reps [reps] | Sets [sets] | Duration [s] |
